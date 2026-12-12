@@ -89,7 +89,7 @@ class DefaultPage(private val act: MainActivity) {
             isAllCaps = false
             cornerRadius = act.dp(14)
             setTextColor(Color.WHITE)
-            backgroundTintList = ColorStateList.valueOf(if (running) C.WARN else C.ACCENT)
+            backgroundTintList = ColorStateList.valueOf(if (running) C.WARN else C.BTN)
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
                 act.dp(52)
@@ -348,6 +348,14 @@ class DefaultPage(private val act: MainActivity) {
         val et = EditText(act).apply {
             hint = "要加什么？"
             setSingleLine()
+            setTextColor(C.INK)
+            setHintTextColor(C.SUB)
+            setPadding(act.dp(12), act.dp(10), act.dp(12), act.dp(10))
+            background = android.graphics.drawable.GradientDrawable().apply {
+                cornerRadius = act.dp(10).toFloat()
+                setColor(C.INPUT)
+                setStroke(act.dp(1), C.LINE)
+            }
         }
         val wrap = FrameLayout(act).apply {
             setPadding(act.dp(20), act.dp(4), act.dp(20), 0)

@@ -14,14 +14,16 @@ import java.util.Date
 import java.util.Locale
 
 object C {
-    val BG = 0xFFF5F6F8.toInt()
-    val CARD = 0xFFFFFFFF.toInt()
-    val INK = 0xFF1B1F24.toInt()
-    val SUB = 0xFF6F7780.toInt()
-    val ACCENT = 0xFF2F6B57.toInt()
-    val SOFT = 0xFFE6F1EB.toInt()
-    val LINE = 0xFFE8EAED.toInt()
+    val BG = 0xFF121417.toInt()
+    val CARD = 0xFF1B2026.toInt()
+    val INK = 0xFFE8EBEF.toInt()
+    val SUB = 0xFF98A1AB.toInt()
+    val ACCENT = 0xFF63B892.toInt()
+    val BTN = 0xFF2F6B57.toInt()
+    val SOFT = 0xFF1E2A24.toInt()
+    val LINE = 0xFF2A3038.toInt()
     val WARN = 0xFFB4543A.toInt()
+    val INPUT = 0xFF20262D.toInt()
 }
 
 fun Context.dp(v: Int): Int = (v * resources.displayMetrics.density + 0.5f).toInt()

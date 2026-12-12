@@ -183,10 +183,12 @@ class DataPage(private val act: MainActivity) {
             hint = "这一阶段干了什么？写一句就行"
             minLines = 3
             gravity = Gravity.TOP
+            setTextColor(C.INK)
+            setHintTextColor(C.SUB)
             setPadding(act.dp(12), act.dp(10), act.dp(12), act.dp(10))
             background = GradientDrawable().apply {
                 cornerRadius = act.dp(10).toFloat()
-                setColor(0xFFF7F8FA.toInt())
+                setColor(C.INPUT)
                 setStroke(act.dp(1), C.LINE)
             }
         }
