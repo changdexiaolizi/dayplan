@@ -54,7 +54,7 @@ class Box(ctx: Context) : MaterialCardView(ctx) {
         radius = ctx.dp(16).toFloat()
         cardElevation = 0f
         setCardBackgroundColor(C.CARD)
-        strokeWidth = ctx.dp(1).toFloat()
+        strokeWidth = ctx.dp(1)
         strokeColor = C.LINE
         body.orientation = LinearLayout.VERTICAL
         body.setPadding(ctx.dp(14), ctx.dp(12), ctx.dp(14), ctx.dp(13))
