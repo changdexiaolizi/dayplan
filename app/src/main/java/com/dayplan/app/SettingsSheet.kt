@@ -56,6 +56,11 @@ object SettingsSheet {
         col.addView(row(act, "开始后的声音", soundText, "选择") {
             SoundPicker.show(act) { soundText.text = Store.soundName() }
         })
+
+        val musicText = act.tv(if (Store.musicName().isEmpty()) "还没选" else Store.musicName(), 15f, C.INK)
+        col.addView(row(act, "我的音乐", musicText, if (Store.musicUri().isEmpty()) "选择" else "更换") {
+            act.pickMusic()
+        })
         col.addView(divider(act))
 
         col.addView(row(act, "今天的数据", act.tv("清空后不可恢复", 15f, C.INK), "清空") { confirmReset(act) })
@@ -161,14 +166,18 @@ object SettingsSheet {
 
 object SoundPicker {
     fun show(act: MainActivity, onDone: (() -> Unit)? = null) {
-        val names = arrayOf("关闭", "雨声", "风扇", "海浪", "溪流", "我的音乐")
-        val keys = arrayOf("off", "rain", "fan", "waves", "stream", "music")
+        val names = arrayOf("关闭", "雨声", "风扇", "海浪", "溪流", "我的音乐", "重新选一首…")
+        val keys = arrayOf("off", "rain", "fan", "waves", "stream", "music", "repick")
         val cur = keys.indexOf(Store.sound()).coerceAtLeast(0)
         AlertDialog.Builder(act)
             .setTitle("声音")
             .setSingleChoiceItems(names, cur) { dialog, which ->
                 dialog.dismiss()
                 val key = keys[which]
+                if (key == "repick") {
+                    act.pickMusic()
+                    return@setSingleChoiceItems
+                }
                 Store.setSound(key)
                 if (key == "music" && Store.musicUri().isEmpty()) {
                     act.pickMusic()

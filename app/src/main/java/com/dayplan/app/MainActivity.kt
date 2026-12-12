@@ -11,6 +11,7 @@ import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.provider.OpenableColumns
 import android.provider.Settings
 import android.view.Gravity
 import android.view.ViewGroup
@@ -189,6 +190,15 @@ class MainActivity : AppCompatActivity() {
         runCatching { startActivityForResult(i, 42) }
     }
 
+    private fun queryName(uri: Uri): String {
+        val n = runCatching {
+            contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c ->
+                if (c.moveToFirst()) c.getString(0) else null
+            }
+        }.getOrNull()
+        return n ?: (uri.lastPathSegment ?: "本地音乐")
+    }
+
     @Deprecated("用于选本地音乐")
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
@@ -198,13 +208,13 @@ class MainActivity : AppCompatActivity() {
             contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
         }
         Store.setMusicUri(uri.toString())
+        Store.setMusicName(queryName(uri))
         Store.setSound("music")
         if (Store.running()) SoundService.start(this, "music")
         defaultPage.refresh()
     }
 
-    override fun onNewIntent(intent: Intent?) {
-        super.onNewIntent(intent)
+    override fun onNewIntent(intent: Intent?) {        super.onNewIntent(intent)
         if (intent != null) {
             setIntent(intent)
             handleIntent(intent)

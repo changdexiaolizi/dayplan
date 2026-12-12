@@ -45,6 +45,9 @@ object Store {
     fun musicUri(): String = sp.getString("music", "") ?: ""
     fun setMusicUri(v: String) = sp.edit().putString("music", v).apply()
 
+    fun musicName(): String = sp.getString("music_name", "") ?: ""
+    fun setMusicName(v: String) = sp.edit().putString("music_name", v).apply()
+
     fun soundName(): String = when (sound()) {
         "rain" -> "雨声"
         "fan" -> "风扇"
