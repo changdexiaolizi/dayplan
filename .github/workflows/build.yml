@@ -1,0 +1,77 @@
+name: Build APK
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [ main ]
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: 检查签名 secrets
+        env:
+          A: ${{ secrets.KEY_ALIAS }}
+          P: ${{ secrets.KEYSTORE_PASSWORD }}
+          K: ${{ secrets.KEY_PASSWORD }}
+        run: |
+          echo "alias 长度=${#A} / storepass 长度=${#P} / keypass 长度=${#K}"
+          if [ -z "$A" ] || [ -z "$P" ] || [ -z "$K" ]; then
+            echo "::error::签名 secrets 没有生效，请到 Settings → Secrets → Actions 检查"
+            exit 1
+          fi
+
+      - name: 解出固定签名证书
+        env:
+          KS_B64: ${{ secrets.KEYSTORE_B64 }}
+        run: |
+          if [ -z "$KS_B64" ]; then
+            echo "::error::缺少 KEYSTORE_B64，请先按 README 配好 4 个签名 secrets。"
+            exit 1
+          fi
+          printf '%s' "$KS_B64" | base64 -d > "$GITHUB_WORKSPACE/keystore.jks"
+          ls -l "$GITHUB_WORKSPACE/keystore.jks"
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: 补齐 Android SDK 组件
+        run: |
+          SDKMAN="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          if [ -x "$SDKMAN" ]; then
+            yes | "$SDKMAN" "platforms;android-34" "build-tools;34.0.0" > /dev/null 2>&1 || true
+          fi
+
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.7'
+
+      - name: 编译
+        env:
+          KEYSTORE_FILE: ${{ github.workspace }}/keystore.jks
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        run: gradle assembleRelease --no-daemon --stacktrace
+
+      - name: 上传 APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: dayplan-apk
+          path: app/build/outputs/apk/release/*.apk
+          if-no-files-found: error
+
+      - name: 发布 Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v1.0.${{ github.run_number }}
+          name: 日程管理 v1.0.${{ github.run_number }}
+          files: app/build/outputs/apk/release/*.apk
+          generate_release_notes: false

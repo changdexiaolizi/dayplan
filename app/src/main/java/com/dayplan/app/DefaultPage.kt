@@ -1,0 +1,308 @@
+package com.dayplan.app
+
+import android.app.AlertDialog
+import android.content.res.ColorStateList
+import android.graphics.Color
+import android.view.Gravity
+import android.view.View
+import android.view.ViewGroup
+import android.widget.CheckBox
+import android.widget.EditText
+import android.widget.FrameLayout
+import android.widget.LinearLayout
+import android.widget.ScrollView
+import android.widget.TextView
+import com.google.android.material.button.MaterialButton
+import java.util.Locale
+
+/** 第一页：开始按钮、季节/天气/穿衣、卫生、喝水早餐、当天安排。 */
+class DefaultPage(private val act: MainActivity) {
+    private val scroll = ScrollView(act)
+    private val col = LinearLayout(act)
+    val view: View = scroll
+
+    private var wx: Weather.Data? = null
+    private var wxAt = 0L
+    private var wxLoading = false
+
+    init {
+        scroll.isFillViewport = true
+        scroll.setBackgroundColor(C.BG)
+        col.orientation = LinearLayout.VERTICAL
+        col.setPadding(act.dp(14), act.dp(6), act.dp(14), act.dp(28))
+        scroll.addView(
+            col,
+            FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.WRAP_CONTENT)
+        )
+    }
+
+    fun refresh() {
+        Store.ensureDay()
+        render()
+    }
+
+    private fun render() {
+        val keep = scroll.scrollY
+        col.removeAllViews()
+
+        val started = Store.started()
+        val running = Store.running()
+        val now = System.currentTimeMillis()
+
+        val status = when {
+            !started -> "今天还没开始"
+            running -> "进行中 · 已 " + Fmt.dur(now - Store.startAt())
+            else -> "今天已结束 · 共 " + Fmt.dur(Store.endAt() - Store.startAt())
+        }
+        val head = LinearLayout(act).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(0, act.dp(6), 0, act.dp(10))
+        }
+        head.addView(act.tv(Fmt.md(now) + " · " + Weather.season(), 13f, C.SUB))
+        head.addView(act.tv(status, 22f, C.INK, true).apply {
+            setPadding(0, act.dp(4), 0, 0)
+        })
+        col.addView(head)
+
+        col.addView(primaryButton(running, started))
+        if (running) col.addView(soundRow(now))
+
+        col.addView(weatherCard())
+        col.addView(hygieneCard())
+        col.addView(waterCard())
+        col.addView(planCard())
+
+        scroll.post { scroll.scrollTo(0, keep) }
+    }
+
+    private fun primaryButton(running: Boolean, started: Boolean): View {
+        val label = when {
+            !started -> "开始今天"
+            running -> "结束今天"
+            else -> "今天已结束"
+        }
+        val btn = MaterialButton(act).apply {
+            text = label
+            textSize = 17f
+            isAllCaps = false
+            cornerRadius = act.dp(14)
+            setTextColor(Color.WHITE)
+            backgroundTintList = ColorStateList.valueOf(if (running) C.WARN else C.ACCENT)
+            isEnabled = running || !started
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                act.dp(52)
+            )
+        }
+        btn.setOnClickListener {
+            if (!Store.started()) {
+                Store.start()
+                Reminders.scheduleNext(act)
+                if (Store.sound() != "off") SoundService.start(act, Store.sound())
+                act.dataPage.refresh()
+                render()
+            } else {
+                AlertDialog.Builder(act)
+                    .setTitle("结束今天？")
+                    .setMessage("时间线停在现在，已经写下的记录都保留。")
+                    .setPositiveButton("结束") { _, _ ->
+                        Store.stop()
+                        Reminders.cancelSlot(act)
+                        SoundService.stop(act)
+                        act.dataPage.refresh()
+                        render()
+                    }
+                    .setNegativeButton("再等等", null)
+                    .show()
+            }
+        }
+        return btn
+    }
+
+    private fun soundRow(now: Long): View {
+        val start = Store.startAt()
+        val k = ((now - start) / Reminders.SLOT_MS).toInt() + 1
+        val nextAt = start + k * Reminders.SLOT_MS
+        val row = LinearLayout(act).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(act.dp(2), act.dp(4), act.dp(2), act.dp(10))
+        }
+        row.addView(
+            act.tv("下一格提醒 " + Fmt.hm(nextAt), 12.5f, C.SUB),
+            LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+        )
+        row.addView(act.chip("♪ " + Store.soundName()) {
+            SoundPicker.show(act) { render() }
+        })
+        return row
+    }
+
+    private fun weatherCard(): View {
+        val city = Store.city()
+        val box = Box(act).title("今天 · " + Weather.season())
+        box.line(Fmt.md(System.currentTimeMillis()))
+
+        if (city.isEmpty()) {
+            box.line("还没设置城市，天气和穿衣建议要它才能算。", 13f, C.WARN)
+            box.body.addView(act.chip("设置城市") { SettingsSheet.show(act) })
+            return box
+        }
+
+        val now = System.currentTimeMillis()
+        val stale = (wx == null && now - wxAt > 5 * 60 * 1000L) || (wx != null && now - wxAt > 20 * 60 * 1000L)
+        if (stale && !wxLoading) {
+            wxLoading = true
+            Weather.fetch { d ->
+                wx = d
+                wxLoading = false
+                wxAt = System.currentTimeMillis()
+                render()
+            }
+        }
+
+        val d = wx
+        if (d == null) {
+            box.line(if (wxLoading) "正在取天气…" else "天气没取到，点刷新再试一次。", 13f, C.SUB)
+            box.body.addView(act.chip("刷新") {
+                wxAt = 0L
+                render()
+            })
+            return box
+        }
+
+        box.line(
+            "${d.city} · ${Weather.describe(d.code)} " +
+                String.format(Locale.CHINA, "%.0f°C", d.temp) +
+                "（体感 " + String.format(Locale.CHINA, "%.0f°", d.feels) + "）",
+            14.5f, C.INK
+        )
+        box.line(
+            "最高 " + String.format(Locale.CHINA, "%.0f°", d.tmax) +
+                " / 最低 " + String.format(Locale.CHINA, "%.0f°", d.tmin) +
+                (if (d.pop > 0) " · 降水 ${d.pop}%" else ""),
+            12.5f, C.SUB
+        )
+        box.line("穿衣：" + Weather.clothing(d), 13.5f, C.ACCENT)
+        return box
+    }
+
+    private fun hygieneCard(): View {
+        val box = Box(act).title("卫生")
+        val cb = CheckBox(act).apply {
+            text = "洗漱、收拾好自己"
+            textSize = 14f
+            isChecked = Store.hyg()
+            setPadding(0, act.dp(4), 0, 0)
+        }
+        cb.setOnCheckedChangeListener { _, v -> Store.setHyg(v) }
+        box.body.addView(cb)
+        return box
+    }
+
+    private fun waterCard(): View {
+        val box = Box(act).title("喝水 · 早餐")
+        val row = LinearLayout(act).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(0, act.dp(6), 0, 0)
+        }
+        row.addView(
+            act.tv("今天喝了", 14f, C.INK),
+            LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+        )
+        row.addView(act.chip("−") {
+            Store.setWater(Store.water() - 1)
+            render()
+        })
+        row.addView(act.tv("  ${Store.water()} 杯  ", 15f, C.INK, true))
+        row.addView(act.chip("+") {
+            Store.setWater(Store.water() + 1)
+            render()
+        })
+        box.body.addView(row)
+
+        val cb = CheckBox(act).apply {
+            text = "吃了早餐"
+            textSize = 14f
+            isChecked = Store.bf()
+            setPadding(0, act.dp(6), 0, 0)
+        }
+        cb.setOnCheckedChangeListener { _, v -> Store.setBf(v) }
+        box.body.addView(cb)
+        return box
+    }
+
+    private fun planCard(): View {
+        val box = Box(act).title("今天的安排")
+        val arr = Store.plan()
+        val groups = listOf("am" to "上午", "pm" to "下午", "eve" to "晚上")
+
+        for ((p, label) in groups) {
+            val head = LinearLayout(act).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                setPadding(0, act.dp(10), 0, act.dp(2))
+            }
+            head.addView(
+                act.tv(label, 13.5f, C.ACCENT, true),
+                LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+            )
+            head.addView(act.chip("+ 添加") { addItemDialog(p) })
+            box.body.addView(head)
+
+            var any = false
+            for (i in 0 until arr.length()) {
+                val o = arr.optJSONObject(i) ?: continue
+                if (o.optString("p") != p) continue
+                any = true
+                val cb = CheckBox(act).apply {
+                    text = o.optString("t")
+                    textSize = 14f
+                    isChecked = o.optBoolean("d")
+                    setPadding(0, 0, 0, 0)
+                }
+                cb.setOnCheckedChangeListener { _, _ -> Store.togglePlan(i) }
+                cb.setOnLongClickListener {
+                    AlertDialog.Builder(act)
+                        .setTitle("删掉这一条？")
+                        .setMessage(o.optString("t"))
+                        .setPositiveButton("删掉") { _, _ ->
+                            Store.removePlan(i)
+                            render()
+                        }
+                        .setNegativeButton("算了", null)
+                        .show()
+                    true
+                }
+                box.body.addView(cb)
+            }
+            if (!any) box.line("（空）", 12.5f, C.SUB)
+        }
+        box.line("勾选完成，长按可删掉一条", 11.5f, C.SUB)
+        return box
+    }
+
+    private fun addItemDialog(p: String) {
+        val et = EditText(act).apply {
+            hint = "要加什么？"
+            setSingleLine()
+        }
+        val wrap = FrameLayout(act).apply {
+            setPadding(act.dp(20), act.dp(4), act.dp(20), 0)
+        }
+        wrap.addView(et, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.WRAP_CONTENT))
+        AlertDialog.Builder(act)
+            .setTitle("添加一条")
+            .setView(wrap)
+            .setPositiveButton("添加") { _, _ ->
+                val t = et.text.toString().trim()
+                if (t.isNotEmpty()) {
+                    Store.addPlan(p, t)
+                    render()
+                }
+            }
+            .setNegativeButton("取消", null)
+            .show()
+    }
+}
