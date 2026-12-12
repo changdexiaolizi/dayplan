@@ -9,6 +9,7 @@ import android.content.Intent
 import android.os.Build
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
+import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.ZoneId
 
@@ -21,8 +22,14 @@ object Reminders {
     const val MAX_SLOT = 10
     const val A_SLOT = "dayplan.SLOT"
     const val A_DAY = "dayplan.DAY"
+    const val A_MIDNIGHT = "dayplan.MIDNIGHT"
     private const val REQ_SLOT = 7001
     private const val REQ_DAY = 7002
+    private const val REQ_MID = 7003
+
+    /** 两小时提醒只到 22:00。 */
+    fun cutoff(): Long =
+        LocalDate.now().atTime(22, 0).atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()
 
     fun init(ctx: Context) {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
@@ -59,13 +66,14 @@ object Reminders {
 
     fun scheduleSlotAt(ctx: Context, at: Long, index: Int) {
         if (index < 1 || index > MAX_SLOT) return
+        if (at > cutoff()) return
         val am = ctx.getSystemService(AlarmManager::class.java)
         val pending = pi(ctx, A_SLOT, REQ_SLOT, index)
         am.cancel(pending)
         setAlarm(ctx, at, pending)
     }
 
-    /** 按开始时间推算下一个 2 小时节点。 */
+    /** 按开始时间推算下一个 2 小时节点，22:00 之后不再排。 */
     fun scheduleNext(ctx: Context) {
         if (!Store.running()) {
             cancelSlot(ctx)
@@ -77,7 +85,18 @@ object Reminders {
         var k = ((now - start) / SLOT_MS).toInt() + 1
         while (start + k * SLOT_MS <= now + 60_000L) k++
         if (k > MAX_SLOT) return
-        scheduleSlotAt(ctx, start + k * SLOT_MS, k)
+        val at = start + k * SLOT_MS
+        if (at > cutoff()) {
+            cancelSlot(ctx)
+            return
+        }
+        scheduleSlotAt(ctx, at, k)
+    }
+
+    /** 每天 0 点：自动结束今天。 */
+    fun scheduleMidnight(ctx: Context) {
+        val next = LocalDate.now().plusDays(1).atStartOfDay(ZoneId.systemDefault()).toInstant().toEpochMilli()
+        setAlarm(ctx, next, pi(ctx, A_MIDNIGHT, REQ_MID))
     }
 
     fun cancelSlot(ctx: Context) {

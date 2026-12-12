@@ -12,6 +12,7 @@ import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
+import android.widget.Toast
 import com.google.android.material.button.MaterialButton
 import java.util.Locale
 
@@ -68,6 +69,7 @@ class DefaultPage(private val act: MainActivity) {
         if (running) col.addView(soundRow(now))
 
         col.addView(weatherCard())
+        col.addView(clothCard())
         col.addView(hygieneCard())
         col.addView(waterCard())
         col.addView(planCard())
@@ -88,52 +90,93 @@ class DefaultPage(private val act: MainActivity) {
             cornerRadius = act.dp(14)
             setTextColor(Color.WHITE)
             backgroundTintList = ColorStateList.valueOf(if (running) C.WARN else C.ACCENT)
-            isEnabled = running || !started
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
                 act.dp(52)
             )
         }
         btn.setOnClickListener {
-            if (!Store.started()) {
-                Store.start()
-                Reminders.scheduleNext(act)
-                if (Store.sound() != "off") SoundService.start(act, Store.sound())
-                act.dataPage.refresh()
-                render()
-            } else {
+            when {
+                !Store.started() -> {
+                    Store.start()
+                    Reminders.scheduleNext(act)
+                    if (Store.sound() != "off") SoundService.start(act, Store.sound())
+                    act.dataPage.refresh()
+                    render()
+                }
+                Store.running() -> confirmEnd()
+                else -> Toast.makeText(act, "已结束，长按可以复位到今天开始", Toast.LENGTH_SHORT).show()
+            }
+        }
+        btn.setOnLongClickListener {
+            if (Store.started() && !Store.running()) {
                 AlertDialog.Builder(act)
-                    .setTitle("结束今天？")
-                    .setMessage("时间线停在现在，已经写下的记录都保留。")
-                    .setPositiveButton("结束") { _, _ ->
-                        Store.stop()
-                        Reminders.cancelSlot(act)
-                        SoundService.stop(act)
+                    .setTitle("复位到今天开始？")
+                    .setMessage(
+                        "撤销结束，时间线接着 " + Fmt.hm(Store.startAt()) + " 继续，" +
+                            "已经写下的记录都保留。"
+                    )
+                    .setPositiveButton("复位") { _, _ ->
+                        Store.reopen()
+                        Reminders.scheduleNext(act)
                         act.dataPage.refresh()
                         render()
                     }
-                    .setNegativeButton("再等等", null)
+                    .setNegativeButton("取消", null)
                     .show()
+            } else if (Store.running()) {
+                Toast.makeText(act, "正在进行中，点一下是结束", Toast.LENGTH_SHORT).show()
+            } else {
+                Toast.makeText(act, "还没开始，点一下开始今天", Toast.LENGTH_SHORT).show()
             }
+            true
         }
-        return btn
+
+        val wrap = LinearLayout(act).apply { orientation = LinearLayout.VERTICAL }
+        wrap.addView(btn)
+        wrap.addView(act.tv("点一下开始 / 结束 · 长按「今天已结束」复位", 11.5f, C.SUB).apply {
+            gravity = Gravity.CENTER_HORIZONTAL
+            setPadding(0, act.dp(7), 0, act.dp(9))
+        })
+        return wrap
+    }
+
+    private fun confirmEnd() {
+        AlertDialog.Builder(act)
+            .setTitle("结束今天？")
+            .setMessage("时间线停在现在，记录都保留；到 0 点也会自动结束。")
+            .setPositiveButton("结束") { _, _ ->
+                Store.stop()
+                Reminders.cancelSlot(act)
+                SoundService.stop(act)
+                act.dataPage.refresh()
+                render()
+            }
+            .setNegativeButton("再等等", null)
+            .show()
     }
 
     private fun soundRow(now: Long): View {
         val start = Store.startAt()
         val k = ((now - start) / Reminders.SLOT_MS).toInt() + 1
         val nextAt = start + k * Reminders.SLOT_MS
+        val soundOpen = now < start + SoundService.WINDOW_MS
         val row = LinearLayout(act).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
             setPadding(act.dp(2), act.dp(4), act.dp(2), act.dp(10))
         }
+        val tip = if (nextAt > Reminders.cutoff()) "22:00 后不再提醒" else "下一格提醒 " + Fmt.hm(nextAt)
         row.addView(
-            act.tv("下一格提醒 " + Fmt.hm(nextAt), 12.5f, C.SUB),
+            act.tv(tip, 12.5f, C.SUB),
             LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
         )
-        row.addView(act.chip("♪ " + Store.soundName()) {
-            SoundPicker.show(act) { render() }
+        row.addView(act.chip(if (soundOpen) "♪ " + Store.soundName() else "♪ 已过 30 分钟") {
+            if (soundOpen) {
+                SoundPicker.show(act) { render() }
+            } else {
+                Toast.makeText(act, "白噪音只在开始后 30 分钟内播放", Toast.LENGTH_SHORT).show()
+            }
         })
         return row
     }
@@ -183,7 +226,25 @@ class DefaultPage(private val act: MainActivity) {
                 (if (d.pop > 0) " · 降水 ${d.pop}%" else ""),
             12.5f, C.SUB
         )
-        box.line("穿衣：" + Weather.clothing(d), 13.5f, C.ACCENT)
+        return box
+    }
+
+    private fun clothCard(): View {
+        val box = Box(act).title("穿衣")
+        val d = wx
+        if (d != null) {
+            box.line(Weather.clothing(d), 13.5f, C.ACCENT)
+        } else {
+            box.line("设置城市后，这里会给一句穿衣建议。", 13f, C.SUB)
+        }
+        val cb = CheckBox(act).apply {
+            text = "按建议穿好了"
+            textSize = 14f
+            isChecked = Store.cloth()
+            setPadding(0, act.dp(6), 0, 0)
+        }
+        cb.setOnCheckedChangeListener { _, v -> Store.setCloth(v) }
+        box.body.addView(cb)
         return box
     }
 

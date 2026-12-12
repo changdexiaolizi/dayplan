@@ -14,6 +14,12 @@ class AlarmReceiver : BroadcastReceiver() {
                 Reminders.showSlot(ctx, k)
                 Reminders.scheduleNext(ctx)
             }
+            Reminders.A_MIDNIGHT -> {
+                Store.endAtMidnight()
+                SoundService.stop(ctx)
+                Reminders.cancelSlot(ctx)
+                Reminders.scheduleMidnight(ctx)
+            }
             Reminders.A_DAY -> {
                 Reminders.showDaily(ctx)
                 Reminders.scheduleDaily(ctx)
@@ -28,6 +34,7 @@ class BootReceiver : BroadcastReceiver() {
         Store.init(ctx)
         Reminders.init(ctx)
         if (Store.alarmOn()) Reminders.scheduleDaily(ctx)
+        Reminders.scheduleMidnight(ctx)
         if (Store.running()) Reminders.scheduleNext(ctx)
     }
 }

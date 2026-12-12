@@ -173,8 +173,7 @@ object SoundPicker {
                 if (key == "music" && Store.musicUri().isEmpty()) {
                     act.pickMusic()
                 } else if (Store.running()) {
-                    SoundService.stop(act)
-                    if (key != "off") SoundService.start(act, key)
+                    if (key == "off") SoundService.stop(act) else SoundService.start(act, key)
                 }
                 onDone?.invoke()
                 act.defaultPage.refresh()

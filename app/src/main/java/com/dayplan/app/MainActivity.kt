@@ -2,6 +2,7 @@ package com.dayplan.app
 
 import android.Manifest
 import android.app.AlarmManager
+import android.app.AlertDialog
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.content.res.ColorStateList
@@ -44,11 +45,39 @@ class MainActivity : AppCompatActivity() {
         super.onCreate(savedInstanceState)
         Store.init(this)
         Reminders.init(this)
+        installCrashLog()
         build()
         askPermissions()
         if (Store.alarmOn()) Reminders.scheduleDaily(this)
         Reminders.scheduleNext(this)
+        Reminders.scheduleMidnight(this)
         handleIntent(intent)
+    }
+
+    /** 闪退时把堆栈留在本地，下次打开直接弹出来，方便定位。 */
+    private fun installCrashLog() {
+        val prev = Thread.getDefaultUncaughtExceptionHandler()
+        Thread.setDefaultUncaughtExceptionHandler { t, e ->
+            runCatching {
+                val sw = java.io.StringWriter()
+                e.printStackTrace(java.io.PrintWriter(sw))
+                getSharedPreferences("dayplan", MODE_PRIVATE).edit()
+                    .putString("last_crash", sw.toString().take(4000)).apply()
+            }
+            prev?.uncaughtException(t, e)
+        }
+    }
+
+    private fun showLastCrash() {
+        val sp = getSharedPreferences("dayplan", MODE_PRIVATE)
+        val log = sp.getString("last_crash", "") ?: ""
+        if (log.isEmpty()) return
+        sp.edit().putString("last_crash", "").apply()
+        AlertDialog.Builder(this)
+            .setTitle("上次闪退了")
+            .setMessage(log.take(1500))
+            .setPositiveButton("知道了", null)
+            .show()
     }
 
     private fun build() {
@@ -170,10 +199,7 @@ class MainActivity : AppCompatActivity() {
         }
         Store.setMusicUri(uri.toString())
         Store.setSound("music")
-        if (Store.running()) {
-            SoundService.stop(this)
-            SoundService.start(this, "music")
-        }
+        if (Store.running()) SoundService.start(this, "music")
         defaultPage.refresh()
     }
 
@@ -205,8 +231,10 @@ class MainActivity : AppCompatActivity() {
         dataPage.refresh()
         Reminders.scheduleNext(this)
         if (Store.alarmOn()) Reminders.scheduleDaily(this)
+        Reminders.scheduleMidnight(this)
         ticker.removeCallbacks(tickTask)
         ticker.postDelayed(tickTask, 60_000L)
+        showLastCrash()
     }
 
     override fun onPause() {

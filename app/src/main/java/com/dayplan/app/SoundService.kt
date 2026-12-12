@@ -21,6 +21,7 @@ class SoundService : Service() {
         const val A_START = "dayplan.sound.START"
         const val A_STOP = "dayplan.sound.STOP"
         const val EXTRA = "mode"
+        const val WINDOW_MS = 30 * 60 * 1000L
         private const val NID = 3
 
         fun start(ctx: Context, mode: String) {
@@ -37,6 +38,11 @@ class SoundService : Service() {
     private var player: MediaPlayer? = null
     private val handler = Handler(Looper.getMainLooper())
     private var generation = 0
+    private val stopTask = Runnable {
+        release()
+        stopForeground(STOP_FOREGROUND_REMOVE)
+        stopSelf()
+    }
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -47,7 +53,12 @@ class SoundService : Service() {
             stopSelf()
             return START_NOT_STICKY
         }
-        startForeground(NID, buildNotification())
+        try {
+            startForeground(NID, buildNotification())
+        } catch (e: Exception) {
+            stopSelf()
+            return START_NOT_STICKY
+        }
         play(intent?.getStringExtra(EXTRA) ?: Store.sound())
         return START_NOT_STICKY
     }
@@ -55,6 +66,13 @@ class SoundService : Service() {
     private fun play(mode: String) {
         release()
         if (mode == "off") {
+            stopForeground(STOP_FOREGROUND_REMOVE)
+            stopSelf()
+            return
+        }
+        // 白噪音只在按下开始后的 30 分钟内放
+        val left = Store.startAt() + WINDOW_MS - System.currentTimeMillis()
+        if (!Store.started() || left <= 0L) {
             stopForeground(STOP_FOREGROUND_REMOVE)
             stopSelf()
             return
@@ -94,6 +112,7 @@ class SoundService : Service() {
             p.start()
             player = p
             fadeIn()
+            handler.postDelayed(stopTask, left)
         } catch (e: Exception) {
             runCatching { p.release() }
             player = null
@@ -147,8 +166,8 @@ class SoundService : Service() {
         )
         return NotificationCompat.Builder(this, Reminders.CH_SOUND)
             .setSmallIcon(R.drawable.ic_notification)
-            .setContentTitle("白色噪音播放中")
-            .setContentText("点这里回到日程，或直接关掉声音")
+            .setContentTitle("白噪音播放中")
+            .setContentText("开始后 30 分钟自动停，点这里回到日程")
             .setOngoing(true)
             .setSilent(true)
             .setContentIntent(open)

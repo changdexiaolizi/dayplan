@@ -4,6 +4,7 @@ import android.content.Context
 import org.json.JSONArray
 import org.json.JSONObject
 import java.time.LocalDate
+import java.time.ZoneId
 
 /** 全 App 的数据：设置放 SharedPreferences，当天状态放一个 JSON。 */
 object Store {
@@ -66,7 +67,13 @@ object Store {
                 key = k
                 return
             }
-            if (oldKey.isNotEmpty()) archive(old)
+            if (oldKey.isNotEmpty()) {
+                // 忘了结束的，按第二天 0 点自动结束
+                if (old.optLong("start", 0L) > 0L && old.optLong("end", 0L) == 0L) {
+                    old.put("end", midnightAfter(oldKey))
+                }
+                archive(old)
+            }
         }
         day = newDay(k)
         key = k
@@ -80,6 +87,7 @@ object Store {
         .put("slots", JSONObject())
         .put("plan", defaultPlan())
         .put("hyg", false)
+        .put("cloth", false)
         .put("water", 0)
         .put("bf", false)
 
@@ -120,6 +128,25 @@ object Store {
         day.put("end", t)
         save()
         return t
+    }
+
+    /** 到 0 点自动结束：结束时间记在第二天 0 点。 */
+    fun endAtMidnight() {
+        if (!running()) return
+        day.put("end", midnightAfter(todayKey()))
+        save()
+    }
+
+    /** 长按「结束今天」：撤销结束，接着原来的开始时间继续。 */
+    fun reopen() {
+        if (!started()) return
+        day.put("end", 0L)
+        save()
+    }
+
+    private fun midnightAfter(dateKey: String): Long {
+        val d = runCatching { LocalDate.parse(dateKey) }.getOrNull() ?: LocalDate.now()
+        return d.plusDays(1).atStartOfDay(ZoneId.systemDefault()).toInstant().toEpochMilli()
     }
 
     fun slotText(i: Int): String = (day.optJSONObject("slots") ?: JSONObject()).optString(i.toString(), "")
@@ -168,6 +195,12 @@ object Store {
     fun hyg(): Boolean = day.optBoolean("hyg", false)
     fun setHyg(v: Boolean) {
         day.put("hyg", v)
+        save()
+    }
+
+    fun cloth(): Boolean = day.optBoolean("cloth", false)
+    fun setCloth(v: Boolean) {
+        day.put("cloth", v)
         save()
     }
 
