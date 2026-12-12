@@ -8,6 +8,8 @@ import android.content.res.ColorStateList
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.provider.Settings
 import android.view.Gravity
 import android.view.ViewGroup
@@ -27,6 +29,16 @@ class MainActivity : AppCompatActivity() {
     lateinit var defaultPage: DefaultPage
     lateinit var dataPage: DataPage
     private lateinit var tabs: TabLayout
+    private val ticker = Handler(Looper.getMainLooper())
+    private val tickTask = object : Runnable {
+        override fun run() {
+            if (Store.running()) {
+                dataPage.refresh()
+                defaultPage.refresh()
+            }
+            ticker.postDelayed(this, 60_000L)
+        }
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -193,5 +205,12 @@ class MainActivity : AppCompatActivity() {
         dataPage.refresh()
         Reminders.scheduleNext(this)
         if (Store.alarmOn()) Reminders.scheduleDaily(this)
+        ticker.removeCallbacks(tickTask)
+        ticker.postDelayed(tickTask, 60_000L)
+    }
+
+    override fun onPause() {
+        super.onPause()
+        ticker.removeCallbacks(tickTask)
     }
 }
