@@ -1,7 +1,14 @@
 package com.dayplan.app
 
+import android.app.AlarmManager
 import android.app.AlertDialog
 import android.app.TimePickerDialog
+import android.content.Context
+import android.content.Intent
+import android.net.Uri
+import android.os.Build
+import android.os.PowerManager
+import android.provider.Settings
 import android.view.Gravity
 import android.view.View
 import android.widget.EditText
@@ -11,6 +18,7 @@ import android.widget.ScrollView
 import android.widget.Switch
 import android.widget.TextView
 import android.widget.Toast
+import androidx.core.app.NotificationManagerCompat
 
 object SettingsSheet {
 
@@ -63,6 +71,40 @@ object SettingsSheet {
         })
         col.addView(divider(act))
 
+        col.addView(act.tv("提醒自检", 12.5f, C.SUB).apply { setPadding(0, act.dp(12), 0, act.dp(2)) })
+
+        val nOn = notifOn(act)
+        col.addView(row(act, "通知权限", act.tv(if (nOn) "已允许" else "没允许，提醒不会显示", 15f, if (nOn) C.ACCENT else C.WARN), "去设置") {
+            runCatching {
+                act.startActivity(
+                    Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
+                        .putExtra(Settings.EXTRA_APP_PACKAGE, act.packageName)
+                )
+            }
+        })
+
+        val eOn = exactOn(act)
+        col.addView(row(act, "精确闹钟", act.tv(if (eOn) "已允许" else "没允许，会晚一些", 15f, if (eOn) C.ACCENT else C.WARN), "去设置") {
+            runCatching {
+                act.startActivity(
+                    Intent(Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM, Uri.parse("package:" + act.packageName))
+                )
+            }
+        })
+
+        val bFree = batteryFree(act)
+        col.addView(row(act, "省电限制", act.tv(if (bFree) "不受限制" else "受限制，后台会被杀", 15f, if (bFree) C.ACCENT else C.WARN), "去设置") {
+            runCatching { act.startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)) }
+        })
+
+        col.addView(row(act, "下一次两小时提醒", act.tv(nextLabel(), 15f, C.INK), "试一下") {
+            Reminders.test(act)
+            Toast.makeText(act, "应该马上弹出一条通知", Toast.LENGTH_SHORT).show()
+        })
+        col.addView(act.tv("上次提醒：" + lastLabel(), 12f, C.SUB).apply { setPadding(0, act.dp(2), 0, act.dp(8)) })
+
+        col.addView(divider(act))
+
         col.addView(row(act, "今天的数据", act.tv("清空后不可恢复", 15f, C.INK), "清空") { confirmReset(act) })
         col.addView(divider(act))
 
@@ -88,6 +130,30 @@ object SettingsSheet {
         val h = Store.alarmHour()
         val m = Store.alarmMin()
         return String.format(java.util.Locale.CHINA, "%02d:%02d", h, m)
+    }
+
+    private fun notifOn(ctx: Context): Boolean = NotificationManagerCompat.from(ctx).areNotificationsEnabled()
+
+    private fun exactOn(ctx: Context): Boolean =
+        Build.VERSION.SDK_INT < Build.VERSION_CODES.S ||
+            ctx.getSystemService(AlarmManager::class.java).canScheduleExactAlarms()
+
+    private fun batteryFree(ctx: Context): Boolean =
+        ctx.getSystemService(PowerManager::class.java).isIgnoringBatteryOptimizations(ctx.packageName)
+
+    private fun nextLabel(): String {
+        val at = Store.nextSlotAt()
+        val now = System.currentTimeMillis()
+        return when {
+            at <= 0L -> "没排上（回默认页点开始今天）"
+            at <= now -> Fmt.hm(at) + "（已过，点开始会重排）"
+            else -> Fmt.hm(at) + "，还剩 " + Fmt.dur(at - now)
+        }
+    }
+
+    private fun lastLabel(): String {
+        val t = Store.lastSlotAt()
+        return if (t <= 0L) "还没响过" else Fmt.hm(t)
     }
 
     private fun row(

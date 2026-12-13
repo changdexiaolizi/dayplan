@@ -48,6 +48,12 @@ object Store {
     fun musicName(): String = sp.getString("music_name", "") ?: ""
     fun setMusicName(v: String) = sp.edit().putString("music_name", v).apply()
 
+    fun nextSlotAt(): Long = sp.getLong("next_slot", 0L)
+    fun setNextSlotAt(v: Long) = sp.edit().putLong("next_slot", v).apply()
+
+    fun lastSlotAt(): Long = sp.getLong("last_slot", 0L)
+    fun setLastSlotAt(v: Long) = sp.edit().putLong("last_slot", v).apply()
+
     fun soundName(): String = when (sound()) {
         "rain" -> "雨声"
         "fan" -> "风扇"

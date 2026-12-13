@@ -55,13 +55,23 @@ object Reminders {
         )
     }
 
-    private fun setAlarm(ctx: Context, at: Long, pi: PendingIntent) {
+    private fun setAlarm(ctx: Context, at: Long, pi: PendingIntent, clock: Boolean = false) {
         val am = ctx.getSystemService(AlarmManager::class.java)
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && !am.canScheduleExactAlarms()) {
+        val exact = Build.VERSION.SDK_INT < Build.VERSION_CODES.S || am.canScheduleExactAlarms()
+        if (!exact) {
             am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, pi)
-        } else {
-            am.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, pi)
+            return
         }
+        if (clock) {
+            val show = PendingIntent.getActivity(
+                ctx, 777, Intent(ctx, MainActivity::class.java),
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+            )
+            runCatching { am.setAlarmClock(AlarmManager.AlarmClockInfo(at, show), pi) }
+                .onFailure { am.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, pi) }
+            return
+        }
+        am.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, pi)
     }
 
     fun scheduleSlotAt(ctx: Context, at: Long, index: Int) {
@@ -70,7 +80,8 @@ object Reminders {
         val am = ctx.getSystemService(AlarmManager::class.java)
         val pending = pi(ctx, A_SLOT, REQ_SLOT, index)
         am.cancel(pending)
-        setAlarm(ctx, at, pending)
+        setAlarm(ctx, at, pending, clock = true)
+        Store.setNextSlotAt(at)
     }
 
     /** 按开始时间推算下一个 2 小时节点，22:00 之后不再排。 */
@@ -99,9 +110,22 @@ object Reminders {
         setAlarm(ctx, next, pi(ctx, A_MIDNIGHT, REQ_MID))
     }
 
+    /** 设置页里的「试一下」：立刻弹一条，验证通知通道。 */
+    fun test(ctx: Context) {
+        val n = NotificationCompat.Builder(ctx, CH_SLOT)
+            .setSmallIcon(R.drawable.ic_notification)
+            .setContentTitle("测试：提醒能弹出来")
+            .setContentText("看到这条说明通知权限和通道是通的")
+            .setPriority(NotificationCompat.PRIORITY_HIGH)
+            .setAutoCancel(true)
+            .build()
+        notify(ctx, 99, n)
+    }
+
     fun cancelSlot(ctx: Context) {
         val am = ctx.getSystemService(AlarmManager::class.java)
         am.cancel(pi(ctx, A_SLOT, REQ_SLOT, 1))
+        Store.setNextSlotAt(0L)
     }
 
     fun scheduleDaily(ctx: Context) {
@@ -111,7 +135,7 @@ object Reminders {
         var t = now.toLocalDate().atTime(Store.alarmHour(), Store.alarmMin())
         if (!t.isAfter(now)) t = t.plusDays(1)
         val at = t.atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()
-        setAlarm(ctx, at, pi(ctx, A_DAY, REQ_DAY))
+        setAlarm(ctx, at, pi(ctx, A_DAY, REQ_DAY), clock = true)
     }
 
     fun cancelDaily(ctx: Context) {
