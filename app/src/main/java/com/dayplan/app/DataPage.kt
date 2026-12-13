@@ -15,6 +15,8 @@ class DataPage(private val act: MainActivity) {
     private val scroll = ScrollView(act)
     private val col = LinearLayout(act)
     val view: View = scroll
+    private var lastCount = -1
+    private var lastSlotView: View? = null
 
     init {
         scroll.isFillViewport = true
@@ -100,12 +102,23 @@ class DataPage(private val act: MainActivity) {
         }
         col.addView(summary)
 
-        for (i in (n - 1) downTo 0) {
-            col.addView(slotRow(i, now))
+        lastSlotView = null
+        for (i in 0 until n) {
+            val v = slotRow(i, now)
+            if (i == n - 1) lastSlotView = v
+            col.addView(v)
         }
 
         renderHistory()
-        scroll.post { scroll.scrollTo(0, keep) }
+        if (n != lastCount) {
+            lastCount = n
+            scroll.post {
+                val v = lastSlotView ?: return@post
+                scroll.smoothScrollTo(0, (v.top - act.dp(70)).coerceAtLeast(0))
+            }
+        } else {
+            scroll.post { scroll.scrollTo(0, keep) }
+        }
     }
 
     private fun slotRow(i: Int, now: Long): View {
