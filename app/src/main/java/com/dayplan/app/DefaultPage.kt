@@ -18,6 +18,10 @@ import java.util.Locale
 
 /** 第一页：开始按钮、季节/天气/穿衣、卫生、喝水早餐、当天安排。 */
 class DefaultPage(private val act: MainActivity) {
+    private companion object {
+        const val WATER_GOAL = 7
+    }
+
     private val scroll = ScrollView(act)
     private val col = LinearLayout(act)
     val view: View = scroll
@@ -262,6 +266,7 @@ class DefaultPage(private val act: MainActivity) {
     }
 
     private fun waterCard(): View {
+        val goal = WATER_GOAL
         val box = Box(act).title("喝水 · 早餐")
         val row = LinearLayout(act).apply {
             orientation = LinearLayout.HORIZONTAL
@@ -276,12 +281,36 @@ class DefaultPage(private val act: MainActivity) {
             Store.setWater(Store.water() - 1)
             render()
         })
-        row.addView(act.tv("  ${Store.water()} 杯  ", 15f, C.INK, true))
+        row.addView(act.tv("  ${Store.water()} / $goal  ", 15f, C.INK, true))
         row.addView(act.chip("+") {
             Store.setWater(Store.water() + 1)
             render()
         })
         box.body.addView(row)
+
+        val dots = LinearLayout(act).apply {
+            orientation = LinearLayout.HORIZONTAL
+            setPadding(0, act.dp(9), 0, 0)
+        }
+        for (i in 0 until goal) {
+            val dot = View(act)
+            dot.background = android.graphics.drawable.GradientDrawable().apply {
+                shape = android.graphics.drawable.GradientDrawable.OVAL
+                setColor(if (i < Store.water()) C.ACCENT else C.LINE)
+            }
+            dots.addView(
+                dot,
+                LinearLayout.LayoutParams(act.dp(10), act.dp(10)).apply { rightMargin = act.dp(7) }
+            )
+        }
+        box.body.addView(dots)
+
+        val drank = Store.water()
+        box.line(
+            if (drank >= goal) "7 杯目标达成 ✓" else "还差 ${goal - drank} 杯到今天的 7 杯",
+            12.5f,
+            if (drank >= goal) C.ACCENT else C.SUB
+        )
 
         val cb = CheckBox(act).apply {
             text = "吃了早餐"
