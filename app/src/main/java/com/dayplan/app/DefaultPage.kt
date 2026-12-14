@@ -24,6 +24,7 @@ import java.util.Locale
 class DefaultPage(private val act: MainActivity) {
     private companion object {
         const val WATER_GOAL = 7
+        const val UNIT_MS = 20 * 60 * 1000L
     }
 
     private val scroll = ScrollView(act)
@@ -166,11 +167,21 @@ class DefaultPage(private val act: MainActivity) {
             .show()
     }
 
-    /** 绿边休息的当天时间线：红=亮屏，绿=绿边休息，长度按时长成比例。 */
+    /**
+     * 绿边休息的当天时间线：一组 = 红（亮屏 1 小时）+ 绿（绿边休息 20 分钟）。
+     * 长度以 20 分钟为 1 格：红 3 格、绿 1 格（跳过后下一次休息 40 分钟就是 2 格）。
+     * 没走完的红/绿先不画。
+     */
     private fun restStrip(now: Long): View {
         val rest = RestStore(act)
         val raw = if (RestState.running) RestState.segments else rest.segments
         val segs = runCatching { JSONArray(raw) }.getOrDefault(JSONArray())
+
+        val closed = ArrayList<org.json.JSONObject>()
+        for (i in 0 until segs.length()) {
+            val o = segs.optJSONObject(i) ?: continue
+            if (o.optLong("e", 0L) > 0L) closed.add(o)
+        }
 
         val row = LinearLayout(act).apply {
             orientation = LinearLayout.HORIZONTAL
@@ -189,23 +200,22 @@ class DefaultPage(private val act: MainActivity) {
         }
 
         var rounds = 0
-        if (segs.length() == 0) {
+        if (closed.isEmpty()) {
             track.addView(
                 act.tv(
-                    if (rest.enabled) "满 1 小时屏幕会出现绿边，这里记成红绿一段段"
+                    if (rest.enabled) "亮屏满 1 小时出现一截红，休息 20 分钟出现一截绿；没走完的不显示"
                     else "绿边休息还没开，点右边打开",
                     11.5f, C.SUB
                 )
             )
         } else {
-            for (i in 0 until segs.length()) {
-                val o = segs.optJSONObject(i) ?: continue
+            for (o in closed) {
                 val s = o.optLong("s", 0L)
-                val e = o.optLong("e", 0L).let { if (it <= 0L) now else it }
+                val e = o.optLong("e", 0L)
                 val isRest = o.optString("k") == "r"
                 if (isRest) rounds++
-                val minutes = ((e - s) / 60_000L).coerceAtLeast(1L).toInt()
-                val w = (minutes * act.dp(1)).coerceIn(act.dp(12), act.dp(600))
+                val units = ((e - s).toFloat() / UNIT_MS).coerceAtLeast(0.3f)
+                val w = (units * act.dp(14)).toInt().coerceAtLeast(act.dp(8))
                 val bar = View(act)
                 bar.background = android.graphics.drawable.GradientDrawable().apply {
                     cornerRadius = act.dp(6).toFloat()
@@ -214,13 +224,15 @@ class DefaultPage(private val act: MainActivity) {
                 bar.setOnClickListener {
                     Toast.makeText(
                         act,
-                        (if (isRest) "绿边休息 " else "亮屏 ") + Fmt.hm(s) + "–" + Fmt.hm(e),
+                        (if (isRest) "绿边休息 " else "亮屏 ") + Fmt.hm(s) + "–" + Fmt.hm(e) +
+                            " · " + Fmt.dur(e - s),
                         Toast.LENGTH_SHORT
                     ).show()
                 }
+                val gap = if (isRest) act.dp(9) else act.dp(3)
                 track.addView(
                     bar,
-                    LinearLayout.LayoutParams(w, act.dp(12)).apply { rightMargin = act.dp(3) }
+                    LinearLayout.LayoutParams(w, act.dp(12)).apply { rightMargin = gap }
                 )
             }
         }
@@ -236,8 +248,8 @@ class DefaultPage(private val act: MainActivity) {
         row.addView(act.tv("$rounds 轮", 12f, C.SUB).apply { setPadding(act.dp(3), 0, act.dp(8), 0) })
         row.addView(act.chip("绿边休息") { RestSheet.show(act) { render() } })
 
-        if (segs.length() != lastSegCount) {
-            lastSegCount = segs.length()
+        if (closed.size != lastSegCount) {
+            lastSegCount = closed.size
             hsv.post { hsv.fullScroll(View.FOCUS_RIGHT) }
         }
         return row
