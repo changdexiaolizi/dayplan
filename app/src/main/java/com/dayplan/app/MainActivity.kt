@@ -22,6 +22,11 @@ import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
 import androidx.recyclerview.widget.RecyclerView
 import androidx.viewpager2.widget.ViewPager2
+import com.dayplan.app.rest.RestService
+import com.dayplan.app.rest.RestState
+import com.dayplan.app.rest.RestStore
+import com.dayplan.app.rest.TimeWindow
+import com.dayplan.app.rest.WindowAlarm
 import com.google.android.material.tabs.TabLayout
 import com.google.android.material.tabs.TabLayoutMediator
 
@@ -52,7 +57,19 @@ class MainActivity : AppCompatActivity() {
         if (Store.alarmOn()) Reminders.scheduleDaily(this)
         Reminders.scheduleNext(this)
         Reminders.scheduleMidnight(this)
+        syncRest()
         handleIntent(intent)
+    }
+
+    /** 绿边休息：校准当天，按需拉起服务与时段闹钟。 */
+    private fun syncRest() {
+        val rs = RestStore(this)
+        rs.rollDay()
+        if (!rs.enabled) return
+        WindowAlarm.schedule(this, rs.activeStart, rs.activeEnd)
+        if (TimeWindow.contains(rs.activeStart, rs.activeEnd) && !RestState.running) {
+            RestService.send(this, RestService.ACTION_START)
+        }
     }
 
     /** 闪退时把堆栈留在本地，下次打开直接弹出来，方便定位。 */
@@ -245,6 +262,7 @@ class MainActivity : AppCompatActivity() {
         ticker.removeCallbacks(tickTask)
         ticker.postDelayed(tickTask, 60_000L)
         showLastCrash()
+        syncRest()
     }
 
     override fun onPause() {

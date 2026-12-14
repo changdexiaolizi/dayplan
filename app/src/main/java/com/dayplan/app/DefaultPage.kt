@@ -9,11 +9,15 @@ import android.view.ViewGroup
 import android.widget.CheckBox
 import android.widget.EditText
 import android.widget.FrameLayout
+import android.widget.HorizontalScrollView
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
 import com.google.android.material.button.MaterialButton
+import com.dayplan.app.rest.RestState
+import com.dayplan.app.rest.RestStore
+import org.json.JSONArray
 import java.util.Locale
 
 /** 第一页：开始按钮、季节/天气/穿衣、卫生、喝水早餐、当天安排。 */
@@ -29,6 +33,7 @@ class DefaultPage(private val act: MainActivity) {
     private var wx: Weather.Data? = null
     private var wxAt = 0L
     private var wxLoading = false
+    private var lastSegCount = -1
 
     init {
         scroll.isFillViewport = true
@@ -70,6 +75,7 @@ class DefaultPage(private val act: MainActivity) {
         col.addView(head)
 
         col.addView(primaryButton(running, started))
+        if (started) col.addView(restStrip(now))
         if (running) col.addView(soundRow(now))
 
         col.addView(weatherCard())
@@ -158,6 +164,83 @@ class DefaultPage(private val act: MainActivity) {
             }
             .setNegativeButton("再等等", null)
             .show()
+    }
+
+    /** 绿边休息的当天时间线：红=亮屏，绿=绿边休息，长度按时长成比例。 */
+    private fun restStrip(now: Long): View {
+        val rest = RestStore(act)
+        val raw = if (RestState.running) RestState.segments else rest.segments
+        val segs = runCatching { JSONArray(raw) }.getOrDefault(JSONArray())
+
+        val row = LinearLayout(act).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(0, act.dp(1), 0, act.dp(12))
+        }
+
+        val hsv = HorizontalScrollView(act).apply {
+            isHorizontalScrollBarEnabled = false
+            layoutParams = LinearLayout.LayoutParams(0, act.dp(30), 1f)
+        }
+        val track = LinearLayout(act).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(0, 0, act.dp(4), 0)
+        }
+
+        var rounds = 0
+        if (segs.length() == 0) {
+            track.addView(
+                act.tv(
+                    if (rest.enabled) "满 1 小时屏幕会出现绿边，这里记成红绿一段段"
+                    else "绿边休息还没开，点右边打开",
+                    11.5f, C.SUB
+                )
+            )
+        } else {
+            for (i in 0 until segs.length()) {
+                val o = segs.optJSONObject(i) ?: continue
+                val s = o.optLong("s", 0L)
+                val e = o.optLong("e", 0L).let { if (it <= 0L) now else it }
+                val isRest = o.optString("k") == "r"
+                if (isRest) rounds++
+                val minutes = ((e - s) / 60_000L).coerceAtLeast(1L).toInt()
+                val w = (minutes * act.dp(1)).coerceIn(act.dp(12), act.dp(600))
+                val bar = View(act)
+                bar.background = android.graphics.drawable.GradientDrawable().apply {
+                    cornerRadius = act.dp(6).toFloat()
+                    setColor(if (isRest) 0xFF63B892.toInt() else 0xFFE0564A.toInt())
+                }
+                bar.setOnClickListener {
+                    Toast.makeText(
+                        act,
+                        (if (isRest) "绿边休息 " else "亮屏 ") + Fmt.hm(s) + "–" + Fmt.hm(e),
+                        Toast.LENGTH_SHORT
+                    ).show()
+                }
+                track.addView(
+                    bar,
+                    LinearLayout.LayoutParams(w, act.dp(12)).apply { rightMargin = act.dp(3) }
+                )
+            }
+        }
+
+        hsv.addView(
+            track,
+            FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.WRAP_CONTENT,
+                FrameLayout.LayoutParams.WRAP_CONTENT
+            )
+        )
+        row.addView(hsv)
+        row.addView(act.tv("$rounds 轮", 12f, C.SUB).apply { setPadding(act.dp(3), 0, act.dp(8), 0) })
+        row.addView(act.chip("绿边休息") { RestSheet.show(act) { render() } })
+
+        if (segs.length() != lastSegCount) {
+            lastSegCount = segs.length()
+            hsv.post { hsv.fullScroll(View.FOCUS_RIGHT) }
+        }
+        return row
     }
 
     private fun soundRow(now: Long): View {
